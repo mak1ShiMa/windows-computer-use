@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wu"
+version = "0.1.0"
+description = "A small, quiet desktop app for running Windows-Use computer-use tasks."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "mak1ShiMa" }]
+dependencies = ["windows-use", "mistralai<2"]
+
+[project.gui-scripts]
+wu = "wu.app:main"
+
+[project.scripts]
+wu-run = "wu.runner:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+wu = ["assets/*"]
