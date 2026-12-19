@@ -1,9 +1,9 @@
 # One-line install (PowerShell):
-#   irm https://raw.githubusercontent.com/mak1ShiMa/wu/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/mak1ShiMa/windows-computer-use/main/install.ps1 | iex
 # Asks for an install folder, creates a private Python environment there, installs wu and Windows-Use,
 # and adds Start Menu + Desktop shortcuts. Needs Python 3.10+.
 $ErrorActionPreference = "Stop"
-$Repo = "https://github.com/mak1ShiMa/wu.git"   # change if the repo name differs
+$Repo = "https://github.com/mak1ShiMa/windows-computer-use.git"
 $default = Join-Path $env:LOCALAPPDATA "wu"
 $dir = Read-Host "Install folder [$default]"
 if (-not $dir) { $dir = $default }

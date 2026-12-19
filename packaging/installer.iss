@@ -15,7 +15,7 @@ Compression=lzma2
 SolidCompression=yes
 
 [Tasks]
-Name: desktopicon; Description: "Desktop shortcut"; Flags: unchecked
+Name: desktopicon; Description: "Desktop shortcut"; Flags: checkedonce
 
 [Files]
 Source: "..\dist\wu\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion

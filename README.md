@@ -3,21 +3,30 @@
 A small, quiet desktop app for running [Windows-Use](https://github.com/CursorTouch/Windows-Use) computer-use tasks.
 Dark, minimal, one window: a task box, run / stop, a live log, and a usage panel (model, runs, cost per run, total).
 
-## Install
+## Install: two options
 
-**Installer (recommended).** Download `wu-setup.exe` from the Releases page and run it. Pick the install folder like in any Windows program.
+### 1. Installer (no Python needed)
 
-**One command (PowerShell, needs Python 3.10+):**
+1. Download **wu-setup.exe** from the [latest release](https://github.com/mak1ShiMa/windows-computer-use/releases/latest).
+2. Double-click it, choose the install folder, finish.
+3. Start **wu** from the Desktop or Start Menu shortcut.
+
+### 2. Script install (needs Python 3.10+)
+
+PowerShell one-liner. It asks for an install folder, sets up a private environment with Windows-Use, and adds shortcuts:
 
 ```powershell
-irm https://raw.githubusercontent.com/mak1ShiMa/wu/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/mak1ShiMa/windows-computer-use/main/install.ps1 | iex
 ```
 
-**pip / pipx:**
+Or by hand:
 
 ```powershell
-pipx install git+https://github.com/mak1ShiMa/wu.git
-wu
+git clone https://github.com/mak1ShiMa/windows-computer-use.git
+cd windows-computer-use
+python -m venv .venv
+.venv\Scripts\pip install .
+.venv\Scripts\wu
 ```
 
 ## First launch
@@ -29,13 +38,15 @@ Credentials are encrypted with Windows DPAPI (bound to your Windows account) in 
 
 Cost per run is the change in your OpenRouter key's usage while the run is active, so run one task at a time.
 
-## Build the installer
+## Build the installer yourself
+
+Releases are built by GitHub Actions: push a tag such as `v0.1.0` and `wu-setup.exe` is attached to the release. To build locally on Windows:
 
 ```powershell
 packaging\build.ps1
 ```
 
-Produces `dist\wu\wu.exe` and, if [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed, `packaging\Output\wu-setup.exe`.
+This produces `dist\wu\wu.exe` and, if [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed, `packaging\Output\wu-setup.exe`.
 
 ## License
 
