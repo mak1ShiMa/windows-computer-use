@@ -35,9 +35,24 @@ $stamp = ".build\deps.stamp"
 $hash = (Get-FileHash pyproject.toml).Hash
 if (-not (Test-Path $stamp) -or (Get-Content $stamp) -ne $hash) {
   Write-Host "Installing build dependencies (first run or pyproject changed)..."
+  $ErrorActionPreference = "Continue"   # pip writes warnings to stderr; do not treat them as errors
   & $vpy -m pip install --upgrade pip pyinstaller
-  & $vpy -m pip install -e .          # editable: always builds the current src\
-  if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
+  $log = Join-Path $env:TEMP "wu-pip.log"
+  & $vpy -m pip install -e . 2>&1 | Tee-Object -FilePath $log | Out-Host   # editable: always builds the current src\
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "`n--- pip failed. Relevant lines: ---"
+    Select-String -Path $log -Pattern "DO NOT MATCH|Expected sha256|Got |ERROR" -Context 2,2 | Select-Object -First 12 | Out-Host
+    Write-Host "PIP_REQUIRE_HASHES='$env:PIP_REQUIRE_HASHES'  (should be empty; this project does not use hashes)"
+    & $vpy -m pip config list
+    Write-Host "`nA corrupt cached download is the usual cause. Purging the pip cache and retrying once without cache..."
+    & $vpy -m pip cache purge
+    & $vpy -m pip install --no-cache-dir -e . 2>&1 | Tee-Object -FilePath $log | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+      Select-String -Path $log -Pattern "DO NOT MATCH|Expected sha256|Got |ERROR" -Context 2,2 | Select-Object -First 12 | Out-Host
+      throw "pip install failed twice. Log: $log. If the hash error repeats, a proxy/antivirus may be altering downloads; try another network or pause it."
+    }
+  }
+  $ErrorActionPreference = "Stop"
   Set-Content $stamp $hash
 }
 
