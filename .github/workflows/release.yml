@@ -32,7 +32,7 @@ jobs:
         run: |
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
       - name: Build installer
-        run: ./scripts/build-local.ps1
+        run: ./scripts/build-local.ps1 -VerifyInstaller
         shell: pwsh
       - uses: actions/upload-artifact@v4
         with:

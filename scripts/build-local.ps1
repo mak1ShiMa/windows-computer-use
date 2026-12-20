@@ -3,8 +3,10 @@
    Usage:  scripts\build-local.ps1            full build -> dist\wu-setup.exe
            scripts\build-local.ps1 -NoInstaller   only dist\wu\wu.exe (fastest, no Inno Setup needed)
            scripts\build-local.ps1 -Run           also start the built app
+           scripts\build-local.ps1 -VerifyInstaller   also installs the setup silently into a temp folder, runs the
+                                                       self-check on that installed copy, and uninstalls it
            scripts\build-local.ps1 -Clean         discard caches and rebuild everything #>
-param([switch]$NoInstaller, [switch]$Run, [switch]$Clean)
+param([switch]$NoInstaller, [switch]$Run, [switch]$Clean, [switch]$VerifyInstaller)
 $ErrorActionPreference = "Stop"
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $root = Split-Path $PSScriptRoot -Parent
@@ -81,6 +83,26 @@ if ($iscc) {
   Write-Host "Building installer..."
   & $iscc /Q installer.iss
   if ($LASTEXITCODE -ne 0) { Pop-Location; throw "Inno Setup failed" }
+}
+if ($iscc -and $VerifyInstaller) {
+  Write-Host "Verifying the installed layout (separate test installer, your real install is not touched)..."
+  & $iscc /Q /DTEST=1 installer.iss
+  if ($LASTEXITCODE -ne 0) { Pop-Location; throw "Inno Setup (test build) failed" }
+  $test = Join-Path $env:TEMP "wu-install-test"
+  Remove-Item -Recurse -Force $test -ErrorAction SilentlyContinue
+  Start-Process (Join-Path $root "dist\wu-setup-test.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/TASKS=", "/DIR=`"$test`"" -Wait
+  $chk2 = Join-Path $env:TEMP "wu-selfcheck-installed.txt"
+  Remove-Item $chk2 -ErrorAction SilentlyContinue
+  $p2 = Start-Process "$test\wu.exe" -ArgumentList "--selfcheck", "`"$chk2`"" -Wait -PassThru
+  if (Test-Path "$test\unins000.exe") { Start-Process "$test\unins000.exe" -ArgumentList "/VERYSILENT" -Wait }
+  Remove-Item (Join-Path $root "dist\wu-setup-test.exe") -ErrorAction SilentlyContinue
+  if ($p2.ExitCode -ne 0) {
+    Pop-Location
+    Write-Host "dist copy:";      if (Test-Path $chk) { Get-Content $chk | Select-Object -First 8 }
+    Write-Host "installed copy:"; if (Test-Path $chk2) { Get-Content $chk2 | Select-Object -Last 25 }
+    throw "Self-check failed on the INSTALLED copy: the installer or the files in dist\wu are damaged."
+  }
+  Write-Host "Installed-copy self-check ok."
 }
 Pop-Location
 $sw.Stop()

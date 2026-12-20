@@ -4,7 +4,7 @@ Contract (set by app.py):  wu --run <model> <taskfile> <logfile> <resultfile>
 Everything the agent prints, every warning and any traceback goes to <logfile>; the outcome is written
 as JSON to <resultfile>. No pipes are used, so it also works from a windowed exe with no console.
 """
-import os, sys, json, warnings, traceback, logging
+import os, sys, json, hashlib, warnings, traceback, logging
 
 USAGE = "usage: wu --run <model> <taskfile> <logfile> <resultfile>"
 
@@ -25,6 +25,7 @@ def main(argv=None):
     verbose = os.environ.get("WU_VERBOSE") == "1"
     try:
         os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")
+        os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")  # use the bundled price list, no download
         warnings.filterwarnings("ignore", message=".*SequenceMatcher.*")  # harmless fuzzywuzzy notice
         print(f"runner start · python {sys.version.split()[0]} · frozen={getattr(sys, 'frozen', False)} · "
               f"model={model} · key set={bool(os.environ.get('OPENROUTER_API_KEY'))}", flush=True)
@@ -51,7 +52,7 @@ def main(argv=None):
                 json.dump(out, f)
         finally:
             log.flush()
-    return 0
+    return 0 if out["ok"] else 1
 
 
 class _NoDebug(logging.Filter):
@@ -74,15 +75,41 @@ def quiet_debug(verbose):
         h.addFilter(_NoDebug())
 
 
+def _litellm_dir():
+    base = getattr(sys, "_MEIPASS", None)
+    if base and os.path.isdir(os.path.join(base, "litellm")):
+        return os.path.join(base, "litellm")
+    import importlib.util
+    spec = importlib.util.find_spec("litellm")
+    return list(spec.submodule_search_locations)[0] if spec and spec.submodule_search_locations else None
+
+
 def selfcheck(outfile=None):
-    """Build-time check: can the packaged app import everything the agent needs? Exit code 0 = yes."""
+    """Build-time check, run against dist\\ and against an installed copy. Exit code 0 = healthy.
+    1) litellm's big JSON data files must parse (a corrupt/truncated copy breaks `import litellm`);
+    2) windows_use and the OpenRouter provider must import."""
+    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    notes = []
     try:
+        d = _litellm_dir()
+        if d:
+            for root, _, files in os.walk(d):
+                for fn in files:
+                    if fn.endswith(".json") and ("tokenizer" in fn or fn.startswith("model_prices")):
+                        path = os.path.join(root, fn)
+                        raw = open(path, "rb").read()
+                        notes.append(f"{fn}: {len(raw)} bytes sha256={hashlib.sha256(raw).hexdigest()[:16]}")
+                        try:
+                            json.loads(raw.decode("utf-8"))
+                        except Exception as e:
+                            raise RuntimeError(f"corrupt data file {path} ({len(raw)} bytes, "
+                                               f"sha256={hashlib.sha256(raw).hexdigest()}): {e}")
         import windows_use, windows_use.agent  # noqa: F401
         from windows_use import Agent  # noqa: F401
         from windows_use.providers.open_router import ChatOpenRouter  # noqa: F401
-        msg, code = "ok", 0
+        msg, code = "ok\n" + "\n".join(notes), 0
     except BaseException:
-        msg, code = traceback.format_exc(), 1
+        msg, code = traceback.format_exc() + "\n" + "\n".join(notes), 1
     if outfile:
         with open(outfile, "w", encoding="utf-8") as f:
             f.write(msg)

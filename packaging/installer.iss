@@ -9,7 +9,12 @@ DisableDirPage=no
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist
+#ifdef TEST
+AppId={{E4D1B7C2-0F3A-4C58-9B6E-2A7D5F1C8E90}
+OutputBaseFilename=wu-setup-test
+#else
 OutputBaseFilename=wu-setup
+#endif
 SetupIconFile=star.ico
 UninstallDisplayIcon={app}\wu.exe
 Compression=lzma2
