@@ -105,13 +105,23 @@ class App(tk.Tk):
             self.option_add(f"*TCombobox*Listbox.{k}", v)
         ttk.Combobox(row, textvariable=self.model, values=MODELS, style="W.TCombobox", width=36,
                      font=(FONT_L, 9)).pack(side="left")
+        label(row, "steps", 9).pack(side="left", padx=(16, 6))
+        self.steps = tk.StringVar(value=str(self.settings.get("max_steps", 100)))
+        tk.Entry(row, textvariable=self.steps, width=4, bg=BG, fg=FG, insertbackground=ACC, relief="flat",
+                 font=(FONT_L, 10), justify="center", highlightthickness=1, highlightbackground=LINE,
+                 highlightcolor=ACC).pack(side="left", ipady=4)
         self.stop_b = Btn(row, "stop", self.stop)
         self.stop_b.pack(side="right")
         self.run_b = Btn(row, "run", self.run, True)
         self.run_b.pack(side="right", padx=(0, 10))
         self.stop_b.enable(False)
 
-        label(self, "log", 9).pack(fill="x", padx=pad, pady=(30, 6))
+        self.hint = label(self, "", 9)
+        self.hint.pack(fill="x", padx=pad, pady=(8, 0))
+        self.model.trace_add("write", lambda *a: self._hint())
+        self._hint()
+
+        label(self, "log", 9).pack(fill="x", padx=pad, pady=(24, 6))
         self.logbox = tk.Text(self, bg=BG, fg="#9aa0a8", relief="flat", wrap="word", font=(MONO, 9), padx=14,
                               pady=10, highlightthickness=1, highlightbackground=LINE, insertbackground=BG,
                               state="disabled")
@@ -127,6 +137,17 @@ class App(tk.Tk):
             self.u[k] = label(c, "–", 10, FG, FONT_L)
             self.u[k].pack(fill="x")
         self._usage()
+
+    def _hint(self):
+        m = self.model.get().lower()
+        text = ""
+        if "haiku" in m:
+            text = "haiku: fast and cheap, but may give up on long tasks."
+        elif "sonnet" in m or "opus" in m:
+            text = "sonnet/opus: stronger for long or fiddly tasks, costs more."
+        elif "deepseek" in m:
+            text = "deepseek flash: cheapest, best for short, clear tasks."
+        self.hint.config(text=text)
 
     def _usage(self):
         self.u["model"].config(text=self.model.get().split("/")[-1][:22])
@@ -196,7 +217,12 @@ class App(tk.Tk):
         if not task or self.proc:
             return
         model = self.model.get().strip()
-        self.settings["model"] = model
+        try:
+            steps = max(5, min(300, int(self.steps.get())))
+        except ValueError:
+            steps = 100
+        self.steps.set(str(steps))
+        self.settings["model"], self.settings["max_steps"] = model, steps
         config.save_settings(self.settings)
         self.stopped = False
         self.run_b.enable(False)
@@ -214,7 +240,8 @@ class App(tk.Tk):
         taskfile, logfile, resfile = (runs / f"{stamp}.task.txt", runs / f"{stamp}.log", runs / f"{stamp}.result.json")
         taskfile.write_text(task, encoding="utf-8")
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", OPENROUTER_API_KEY=key,
-                   WU_VERBOSE="1" if self.settings.get("verbose") else "0")
+                   WU_VERBOSE="1" if self.settings.get("verbose") else "0",
+                   WU_MAX_STEPS=str(self.settings.get("max_steps", 100)))
         result, code = {"ok": False, "content": "", "error": None}, None
         try:
             self.proc = subprocess.Popen(runner_cmd(model, str(taskfile), str(logfile), str(resfile)), env=env,
@@ -261,9 +288,15 @@ class App(tk.Tk):
             result["error"] = "The agent process ended without a result."
         if status == "failed" and tail:
             result["error"] = f"{result['error']}\n--- log tail ---\n{tail}"
-        time.sleep(2)  # let OpenRouter usage settle
-        after = or_usage(key)
-        cost = round(after - before, 6) if before is not None and after is not None else None
+        # OpenRouter's usage counter lags behind the run: poll until it moves (max ~12 s), else report n/a
+        after = None
+        for _ in range(6):
+            time.sleep(2)
+            after = or_usage(key)
+            if before is not None and after is not None and after > before:
+                break
+        ok_cost = before is not None and after is not None and after > before
+        cost = round(after - before, 6) if ok_cost else None
         self.q.put(("log", f"\n{status} · exit code {code} · {dur:.0f}s · "
                     + (f"${cost:.4f}" if cost is not None else "cost n/a")
                     + f"\nlog file: {logfile}\n"

@@ -47,9 +47,19 @@ If something goes wrong at startup, the error is written to `%APPDATA%\wu\crash.
 
 ## Models and cost
 
-Any model available on OpenRouter works; type its id into the model box. The default is `deepseek/deepseek-v4.1-flash-1214`. You pay OpenRouter directly for what you use. The cost shown for a run is the change in your key's usage while the run was active, so run one task at a time. The agent works with vision on and stops after 100 steps or 3 failures in a row.
+Any model available on OpenRouter works; type its id into the model box. The default is `deepseek/deepseek-v4.1-flash-1214`. You pay OpenRouter directly for what you use. The cost shown for a run is the change in your key's usage while the run was active, so run one task at a time. The agent works with vision on and stops after the **steps** limit (default 100) or 3 failures in a row. It is also given a few built-in hints, for example how to replace text in a field and not to repeat a failing action.
 
 The agent clicks and types on your real desktop. Do not touch the mouse or keyboard while a run is active, and keep sensitive windows closed.
+
+## Tips for better runs
+
+- **One goal per run.** Split big jobs into stages ("import the files", then "add the relationships", then "build the report") and check the result of each before the next.
+- **Be specific.** Name the app, the file, the menu or button, and what "done" looks like. Vague multi-point prompts burn steps.
+- **Hands off.** Do not move the mouse or type while a run is active; it fights the agent and causes missed clicks.
+- **Prefer data over clicking.** If the task needs a lot of data in an app, generate a file and use the app's Import instead of typing or clicking it in.
+- **Pick the model for the job.** Small models (Haiku, DeepSeek Flash) are cheap and fine for short tasks; use a stronger model (Sonnet) for long or fiddly ones. Cost depends on the model and the number of steps.
+- **Raise `steps`** for long tasks (default 100). The agent also stops after 3 failures in a row.
+- **Cost shows n/a?** OpenRouter updates usage with a delay; the total in your OpenRouter dashboard is always right.
 
 ## Uninstall
 
