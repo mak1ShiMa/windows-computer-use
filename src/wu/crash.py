@@ -42,8 +42,13 @@ def _hook(t, v, tb):
 
 
 def gui():
-    """Entry point for the window: imports lazily so import errors are caught too."""
+    """Entry point for the window (and, with --run, for the agent child process)."""
+    import multiprocessing
+    multiprocessing.freeze_support()
     def go():
+        if len(sys.argv) > 1 and sys.argv[1] == "--run":  # agent child process (see runner.py)
+            from .runner import main as run_agent
+            sys.exit(run_agent(sys.argv[2:]))
         from .app import main
         main()
     run(go)

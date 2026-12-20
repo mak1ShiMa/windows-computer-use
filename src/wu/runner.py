@@ -1,38 +1,64 @@
-"""Runs one Windows-Use task in its own process, so the app can stop it. Usage: wu-run <model> <taskfile>"""
+"""Runs one Windows-Use task in its own process, so the app can stop it.
+
+Contract (set by app.py):  wu --run <model> <taskfile> <logfile> <resultfile>
+Everything the agent prints, every warning and any traceback goes to <logfile>; the outcome is written
+as JSON to <resultfile>. No pipes are used, so it also works from a windowed exe with no console.
+"""
 import os, sys, json, warnings, traceback
 
+USAGE = "usage: wu --run <model> <taskfile> <logfile> <resultfile>"
 
-def main():
-    os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")
-    warnings.filterwarnings("ignore", message=".*SequenceMatcher.*")  # harmless fuzzywuzzy notice
-    warnings.filterwarnings("ignore", category=UserWarning, module="fuzzywuzzy")
-    for s in (sys.stdout, sys.stderr):
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if len(argv) < 4:
+        msg = f"{USAGE}\n(this is an internal command; start the app normally)"
         try:
-            s.reconfigure(encoding="utf-8")
-        except Exception:
-            pass
-    model, taskfile = sys.argv[1], sys.argv[2]
-    task = open(taskfile, encoding="utf-8").read()
+            ctypes_box(msg)
+        finally:
+            print(msg, file=sys.__stderr__ or sys.stdout or open(os.devnull, "w"))
+        return 2
+    model, taskfile, logfile, resultfile = argv[:4]
+    log = open(logfile, "w", encoding="utf-8", errors="replace", buffering=1)
+    sys.stdout = sys.stderr = log
     out = {"ok": False, "content": "", "error": None}
-    if not os.environ.get("OPENROUTER_API_KEY"):
-        out["error"] = "OPENROUTER_API_KEY is not set for the runner."
-        print("\n__RESULT__" + json.dumps(out), flush=True)
-        return
     try:
+        os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")
+        warnings.filterwarnings("ignore", message=".*SequenceMatcher.*")  # harmless fuzzywuzzy notice
+        print(f"runner start · python {sys.version.split()[0]} · frozen={getattr(sys, 'frozen', False)} · "
+              f"model={model} · key set={bool(os.environ.get('OPENROUTER_API_KEY'))}", flush=True)
+        if not os.environ.get("OPENROUTER_API_KEY"):
+            raise RuntimeError("OPENROUTER_API_KEY is not set for the runner.")
+        task = open(taskfile, encoding="utf-8").read()
         from windows_use.providers.open_router import ChatOpenRouter
         from windows_use import Agent
-        llm = ChatOpenRouter(model=model)  # key comes from OPENROUTER_API_KEY set by the app
+        llm = ChatOpenRouter(model=model)
         res = Agent(llm=llm, use_vision=True, max_steps=100, max_consecutive_failures=3).invoke(task=task)
         out["content"] = str(getattr(res, "content", None) or res)
         err = getattr(res, "error", None)
         out["error"] = str(err) if err else None
         out["ok"] = bool(getattr(res, "is_done", not err))
-    except Exception as e:
+        print("\nagent finished", flush=True)
+    except BaseException as e:
         tb = traceback.format_exc()
-        print(tb, flush=True)
-        out["error"] = f"{type(e).__name__}: {e}\n{tb[-1500:]}"
-    print("\n__RESULT__" + json.dumps(out), flush=True)
+        print("\n" + tb, flush=True)
+        out["error"] = f"{type(e).__name__}: {e}"
+    finally:
+        try:
+            with open(resultfile, "w", encoding="utf-8") as f:
+                json.dump(out, f)
+        finally:
+            log.flush()
+    return 0
+
+
+def ctypes_box(msg):
+    try:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(0, msg, "wu", 0x10)
+    except Exception:
+        pass
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -1,4 +1,4 @@
-import os, sys, json, re, time, queue, threading, subprocess, tempfile, socket, urllib.request
+import os, sys, json, re, time, queue, threading, subprocess, socket, urllib.request
 import tkinter as tk
 from tkinter import ttk
 
@@ -21,11 +21,11 @@ def or_usage(key):
         return None
 
 
-def runner_cmd(model, taskfile):
+def runner_cmd(*args):
     if getattr(sys, "frozen", False):
-        return [os.path.join(os.path.dirname(sys.executable), "wu-run.exe"), model, taskfile]
+        return [sys.executable, "--run", *args]
     py = re.sub(r"pythonw(\.exe)?$", "python.exe", sys.executable, flags=re.I)
-    return [py, "-m", "wu.runner", model, taskfile]
+    return [py, "-m", "wu", "--run", *args]
 
 
 class App(tk.Tk):
@@ -208,42 +208,64 @@ class App(tk.Tk):
     def _worker(self, task, model):
         key = self.sec["openrouter_api_key"]
         t0, before = time.time(), or_usage(key)
-        tf = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8")
-        tf.write(task)
-        tf.close()
+        runs = config.APPDIR / "runs"
+        runs.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        taskfile, logfile, resfile = (runs / f"{stamp}.task.txt", runs / f"{stamp}.log", runs / f"{stamp}.result.json")
+        taskfile.write_text(task, encoding="utf-8")
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", OPENROUTER_API_KEY=key)
-        result = {"ok": False, "content": "", "error": None}
+        result, code = {"ok": False, "content": "", "error": None}, None
         try:
-            self.proc = subprocess.Popen(runner_cmd(model, tf.name), stdout=subprocess.PIPE,
-                                         stderr=subprocess.STDOUT, env=env, creationflags=NOWIN, text=True,
-                                         encoding="utf-8", errors="replace")
-            for line in self.proc.stdout:
-                line = ANSI.sub("", line)
-                if line.startswith("__RESULT__"):
-                    try:
-                        result = json.loads(line[10:])
-                    except Exception:
-                        pass
-                elif "fuzzywuzzy" in line or "SequenceMatcher" in line:
-                    continue  # harmless warning
-                else:
-                    self.q.put(("log", line))
-            self.proc.wait()
+            self.proc = subprocess.Popen(runner_cmd(model, str(taskfile), str(logfile), str(resfile)), env=env,
+                                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL, creationflags=NOWIN, cwd=str(runs))
+            pos = 0
+
+            def drain():
+                nonlocal pos
+                try:
+                    with open(logfile, "rb") as f:
+                        f.seek(pos)
+                        data = f.read()
+                        pos += len(data)
+                    for line in data.decode("utf-8", "replace").splitlines(True):
+                        line = ANSI.sub("", line)
+                        if "fuzzywuzzy" in line or "SequenceMatcher" in line or not line.strip():
+                            continue
+                        self.q.put(("log", line))
+                except FileNotFoundError:
+                    pass
+            while self.proc.poll() is None:
+                drain()
+                time.sleep(0.4)
+            drain()
+            code = self.proc.returncode
         except Exception as e:
-            result["error"] = str(e)
+            result["error"] = f"could not start the agent process: {e}"
         finally:
             self.proc = None
-            os.unlink(tf.name)
+        try:
+            result = json.loads(resfile.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+        try:
+            tail = logfile.read_text(encoding="utf-8", errors="replace")[-1500:]
+        except Exception:
+            tail = ""
         dur = time.time() - t0
         status = "stopped" if self.stopped else ("done" if result["ok"] else "failed")
         if status == "failed" and not result["error"]:
-            result["error"] = "The agent process ended without a result (see the log above)."
+            result["error"] = "The agent process ended without a result."
+        if status == "failed" and tail:
+            result["error"] = f"{result['error']}\n--- log tail ---\n{tail}"
         time.sleep(2)  # let OpenRouter usage settle
         after = or_usage(key)
         cost = round(after - before, 6) if before is not None and after is not None else None
-        self.q.put(("log", f"\n{status} · {dur:.0f}s · " + (f"${cost:.4f}" if cost is not None else "cost n/a")
-                    + (f"\n{result['content'][:600]}\n" if result["content"] else "\n")
-                    + (f"error: {result['error'][:1500]}\n" if result["error"] else "")))
+        self.q.put(("log", f"\n{status} · exit code {code} · {dur:.0f}s · "
+                    + (f"${cost:.4f}" if cost is not None else "cost n/a")
+                    + f"\nlog file: {logfile}\n"
+                    + (f"{result['content'][:600]}\n" if result["content"] else "")
+                    + (f"error: {result['error'][:600]}\n" if status == "failed" else "")))
         try:
             self.store.save(task, model, status, cost, round(dur, 1), result["content"], result["error"],
                             socket.gethostname())

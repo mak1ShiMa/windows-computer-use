@@ -43,7 +43,7 @@ python -m venv .venv
 
 Credentials are encrypted with Windows DPAPI, bound to your Windows account, in `%APPDATA%\wu\secrets.bin`. Nothing is stored in plain text and nothing is hard-coded. Change them any time under **settings**. **history** reloads earlier tasks and results.
 
-If something goes wrong at startup, the error is written to `%APPDATA%\wu\crash.log`.
+If something goes wrong at startup, the error is written to `%APPDATA%\wu\crash.log`. Every run also keeps its full log in `%APPDATA%\wu\runs\`.
 
 ## Models and cost
 

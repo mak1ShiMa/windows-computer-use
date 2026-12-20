@@ -15,9 +15,6 @@ dependencies = ["windows-use", "mistralai<2"]
 [project.gui-scripts]
 wu = "wu.crash:gui"
 
-[project.scripts]
-wu-run = "wu.runner:main"
-
 [tool.setuptools.packages.find]
 where = ["src"]
 
