@@ -122,7 +122,7 @@ class App(tk.Tk):
         self._hint()
 
         label(self, "log", 9).pack(fill="x", padx=pad, pady=(24, 6))
-        self.logbox = tk.Text(self, bg=BG, fg="#9aa0a8", relief="flat", wrap="word", font=(MONO, 9), padx=14,
+        self.logbox = tk.Text(self, height=6, bg=BG, fg="#9aa0a8", relief="flat", wrap="word", font=(MONO, 9), padx=14,
                               pady=10, highlightthickness=1, highlightbackground=LINE, insertbackground=BG,
                               state="disabled")
         self.logbox.pack(fill="both", expand=True, padx=pad)
