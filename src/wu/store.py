@@ -61,5 +61,5 @@ class Store:
 
     def recent(self, n=30):
         return self._run(
-            f"select id, started_at::text started_at, prompt, status, cost_usd::float cost_usd, result from app_runs order by id desc limit {int(n)}",
-            f"select id, started_at, prompt, status, cost_usd, result from app_runs order by id desc limit {int(n)}")
+            f"select id, started_at::text started_at, prompt, status, cost_usd::float cost_usd, result, error from app_runs order by id desc limit {int(n)}",
+            f"select id, started_at, prompt, status, cost_usd, result, error from app_runs order by id desc limit {int(n)}")

@@ -177,7 +177,7 @@ class App(tk.Tk):
                 r = rows[lb.curselection()[0]]
                 self.prompt.delete("1.0", "end")
                 self.prompt.insert("1.0", r["prompt"] or "")
-                self.log(f"\n— loaded run {r.get('id', '')} ({r['status']})\n{(r['result'] or '')[:800]}\n")
+                self.log(f"\n— loaded run {r.get('id', '')} ({r['status']})\n{(r['result'] or r.get('error') or '')[:800]}\n")
                 win.destroy()
         lb.bind("<Double-Button-1>", load)
 
@@ -224,6 +224,8 @@ class App(tk.Tk):
                         result = json.loads(line[10:])
                     except Exception:
                         pass
+                elif "fuzzywuzzy" in line or "SequenceMatcher" in line:
+                    continue  # harmless warning
                 else:
                     self.q.put(("log", line))
             self.proc.wait()
@@ -234,11 +236,14 @@ class App(tk.Tk):
             os.unlink(tf.name)
         dur = time.time() - t0
         status = "stopped" if self.stopped else ("done" if result["ok"] else "failed")
+        if status == "failed" and not result["error"]:
+            result["error"] = "The agent process ended without a result (see the log above)."
         time.sleep(2)  # let OpenRouter usage settle
         after = or_usage(key)
         cost = round(after - before, 6) if before is not None and after is not None else None
         self.q.put(("log", f"\n{status} · {dur:.0f}s · " + (f"${cost:.4f}" if cost is not None else "cost n/a")
-                    + (f"\n{result['content'][:600]}\n" if result["content"] else "\n")))
+                    + (f"\n{result['content'][:600]}\n" if result["content"] else "\n")
+                    + (f"error: {result['error'][:1500]}\n" if result["error"] else "")))
         try:
             self.store.save(task, model, status, cost, round(dur, 1), result["content"], result["error"],
                             socket.gethostname())

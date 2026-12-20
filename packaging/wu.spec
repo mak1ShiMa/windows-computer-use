@@ -2,7 +2,7 @@
 from PyInstaller.utils.hooks import collect_all
 
 datas, binaries, hidden = [("../src/wu/assets", "wu/assets")], [], []
-for pkg in ("windows_use", "mistralai"):
+for pkg in ("windows_use", "mistralai", "comtypes", "uiautomation", "pyautogui", "fuzzywuzzy"):
     d, b, h = collect_all(pkg)
     datas += d; binaries += b; hidden += h
 
