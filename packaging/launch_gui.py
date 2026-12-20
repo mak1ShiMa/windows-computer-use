@@ -1,3 +1,3 @@
-from wu.app import main
+from wu.crash import gui
 
-main()
+gui()

@@ -29,6 +29,17 @@ def runner_cmd(model, taskfile):
 
 
 class App(tk.Tk):
+    ok = True
+
+    def report_callback_exception(self, exc, val, tb):
+        import traceback
+        from . import crash
+        crash._hook(exc, val, tb)
+        try:
+            self.log("\nerror: " + "".join(traceback.format_exception_only(exc, val)) + f"(see {config.APPDIR / 'crash.log'})\n")
+        except Exception:
+            pass
+
     def __init__(self):
         super().__init__()
         self.withdraw()
@@ -42,6 +53,7 @@ class App(tk.Tk):
             pass
         if not config.is_configured():
             if not Setup(self, True).ok:
+                self.ok = False
                 self.destroy()
                 return
         self.deiconify()
@@ -266,7 +278,9 @@ class App(tk.Tk):
 
 
 def main():
-    App().mainloop()
+    app = App()
+    if app.ok:
+        app.mainloop()
 
 
 if __name__ == "__main__":

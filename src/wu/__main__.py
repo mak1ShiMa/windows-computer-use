@@ -1,3 +1,3 @@
-from .app import main
+from .crash import gui
 
-main()
+gui()

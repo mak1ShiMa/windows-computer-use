@@ -13,7 +13,7 @@ authors = [{ name = "mak1ShiMa" }]
 dependencies = ["windows-use", "mistralai<2"]
 
 [project.gui-scripts]
-wu = "wu.app:main"
+wu = "wu.crash:gui"
 
 [project.scripts]
 wu-run = "wu.runner:main"

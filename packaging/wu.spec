@@ -6,6 +6,7 @@ for pkg in ("windows_use", "mistralai"):
     d, b, h = collect_all(pkg)
     datas += d; binaries += b; hidden += h
 
+hidden += ["wu.app", "wu.setup", "wu.store", "wu.ui", "wu.config", "wu.crash", "wu.runner", "tkinter", "tkinter.ttk", "sqlite3"]
 kw = dict(pathex=["../src"], binaries=binaries, datas=datas, hiddenimports=hidden)
 a1 = Analysis(["launch_gui.py"], **kw)
 a2 = Analysis(["launch_run.py"], **kw)

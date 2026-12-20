@@ -32,12 +32,21 @@ class Setup(tk.Toplevel):
             self.iconbitmap(asset("star.ico"))
         except Exception:
             pass
-        self.transient(parent)
+        if parent.winfo_viewable():  # a dialog tied to a hidden window would stay invisible
+            self.transient(parent)
         self.protocol("WM_DELETE_WINDOW", self.destroy)
         self.body = tk.Frame(self, bg=BG)
         self.body.pack(fill="both", expand=True, padx=40, pady=34)
         self.step1()
-        self.grab_set()
+        self.update()
+        self.deiconify()
+        self.lift()
+        self.focus_force()
+        try:
+            self.wait_visibility()
+            self.grab_set()
+        except tk.TclError:
+            pass  # grab is a nicety; never let it stop the dialog
         self.wait_window()
 
     def clear(self):
