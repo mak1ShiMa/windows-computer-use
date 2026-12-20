@@ -26,7 +26,7 @@ class Setup(tk.Toplevel):
         self.storage = tk.StringVar(value=self.set.get("storage", "local"))
         self.title("wu · setup" if first_run else "wu · settings")
         self.configure(bg=BG)
-        self.geometry("520x460")
+        self.geometry("520x560")
         self.resizable(False, False)
         try:
             self.iconbitmap(asset("star.ico"))
@@ -122,7 +122,14 @@ class Setup(tk.Toplevel):
         if self.storage.get() == "neon":
             self.step3()
         else:
+            self.after_core()
+
+    def after_core(self):
+        """First run goes straight to finish; later visits also show the agent options."""
+        if self.first:
             self.finish()
+        else:
+            self.step_agent()
 
     def step3(self):
         self.clear()
@@ -132,17 +139,49 @@ class Setup(tk.Toplevel):
         self.url.pack(fill="x", ipady=7)
         label(self.body, "saved — leave empty to keep it" if self.sec.get("neon_url") else
               "postgresql://user:password@ep-….neon.tech/neondb?sslmode=require", 9).pack(fill="x", pady=(8, 0))
-        self.nav(self.step2, self.finish, "finish")
+        self.nav(self.step2, self.after_url, "next" if not self.first else "finish")
+
+    def after_url(self):
+        u = self.url.get().strip()
+        if u:
+            self.sec["neon_url"] = u
+        if not self.sec.get("neon_url", "").startswith("postgres"):
+            self.msg.config(text="Enter a postgresql:// connection url.")
+            return
+        self.after_core()
+
+    def step_agent(self):
+        self.clear()
+        label(self.body, "agent options", 12, FG, FONT_L).pack(fill="x")
+        label(self.body, "used by planned runs (the plan button). leave as is if unsure.", 9).pack(fill="x", pady=(2, 16))
+        self.ag = {}
+        for key, title, default in (
+                ("fast_model", "cheap model for simple stages and the planner", "deepseek/deepseek-v4.1-flash-1214"),
+                ("strong_model", "stronger model for the automatic retry", "anthropic/claude-sonnet-5.5"),
+                ("max_retries", "automatic retries per stage (0 = never retry)", 1),
+                ("cost_cap", "stop retrying after this much spend per job, usd (0 = no cap)", 0.5)):
+            label(self.body, title, 9).pack(fill="x", pady=(8, 4))
+            e = entry(self.body)
+            e.pack(fill="x", ipady=5)
+            e.insert(0, str(self.set.get(key, default)))
+            self.ag[key] = e
+        self.nav(self.step2 if self.storage.get() != "neon" else self.step3, self.finish, "finish")
 
     def finish(self):
         mode = self.storage.get()
-        if mode == "neon":
-            u = self.url.get().strip()
-            if u:
-                self.sec["neon_url"] = u
-            if not self.sec.get("neon_url", "").startswith("postgres"):
-                self.msg.config(text="Enter a postgresql:// connection url.")
+        if hasattr(self, "ag") and self.ag:
+            try:
+                self.set["max_retries"] = max(0, int(float(self.ag["max_retries"].get())))
+                self.set["cost_cap"] = max(0.0, float(self.ag["cost_cap"].get()))
+            except ValueError:
+                self.msg.config(text="Retries and cost cap must be numbers.")
                 return
+            for k in ("fast_model", "strong_model"):
+                v = self.ag[k].get().strip()
+                if v:
+                    self.set[k] = v
+            self.set["planner_model"] = self.set.get("fast_model", "deepseek/deepseek-v4.1-flash-1214")
+        if mode == "neon":
             self.msg.config(text="testing connection…", fg=DIM)
             self.update_idletasks()
         try:

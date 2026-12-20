@@ -2,11 +2,13 @@ import os, sys, json, re, time, queue, threading, subprocess, socket, urllib.req
 import tkinter as tk
 from tkinter import ttk
 
-from . import config
+from . import config, memory, planner, dialogs
 from .store import Store
 from .setup import Setup
 from .ui import BG, FG, DIM, LINE, ACC, FONT, FONT_L, MONO, Btn, label, asset
 
+FAST_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+STRONG_MODEL = "anthropic/claude-sonnet-5.5"
 MODELS = ["deepseek/deepseek-v4.1-flash-1214", "anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5"]
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 NOWIN = 0x08000000  # CREATE_NO_WINDOW
@@ -81,7 +83,7 @@ class App(tk.Tk):
         tk.Label(head, text="  wu", font=(FONT, 15), fg=FG, bg=BG).pack(side="left")
         self.status = tk.Label(head, text="idle", font=(FONT, 10), fg=DIM, bg=BG)
         self.status.pack(side="right")
-        for text, cmd in (("settings", self.open_settings), ("history", self.open_history)):
+        for text, cmd in (("settings", self.open_settings), ("history", self.open_history), ("recipes", self.open_recipes)):
             b = tk.Label(head, text=text, font=(FONT, 10), fg=DIM, bg=BG, cursor="hand2")
             b.pack(side="right", padx=(0, 18))
             b.bind("<Button-1>", lambda e, c=cmd: c())
@@ -114,6 +116,8 @@ class App(tk.Tk):
         self.stop_b.pack(side="right")
         self.run_b = Btn(row, "run", self.run, True)
         self.run_b.pack(side="right", padx=(0, 10))
+        self.plan_b = Btn(row, "plan", self.plan)
+        self.plan_b.pack(side="right", padx=(0, 10))
         self.stop_b.enable(False)
 
         self.hint = label(self, "", 9)
@@ -212,10 +216,13 @@ class App(tk.Tk):
             self.q.put(("log", f"storage: {e}\n"))
 
     # ---------- run ----------
-    def run(self):
+    def _busy(self, on):
+        for b in (self.run_b, self.plan_b):
+            b.enable(not on)
+        self.stop_b.enable(on)
+
+    def _read_inputs(self):
         task = self.prompt.get("1.0", "end").strip()
-        if not task or self.proc:
-            return
         model = self.model.get().strip()
         try:
             steps = max(5, min(300, int(self.steps.get())))
@@ -224,14 +231,119 @@ class App(tk.Tk):
         self.steps.set(str(steps))
         self.settings["model"], self.settings["max_steps"] = model, steps
         config.save_settings(self.settings)
-        self.stopped = False
-        self.run_b.enable(False)
-        self.stop_b.enable(True)
-        self.status.config(text="running", fg=ACC)
-        self.log(f"\n— {time.strftime('%H:%M:%S')} · {model}\n")
-        threading.Thread(target=self._worker, args=(task, model), daemon=True).start()
+        return task, model, steps
 
-    def _worker(self, task, model):
+    def open_recipes(self):
+        def use(text):
+            self.prompt.delete("1.0", "end")
+            self.prompt.insert("1.0", text)
+        dialogs.recipes_dialog(self, use)
+
+    def run(self):
+        """Plain single run: one stage, no planner, no automatic escalation."""
+        task, model, steps = self._read_inputs()
+        if not task or self.proc:
+            return
+        self._start_job([(task, False)], model, steps, staged=False)
+
+    def plan(self):
+        task, model, steps = self._read_inputs()
+        if not task or self.proc:
+            return
+        self._busy(True)
+        self.stop_b.enable(False)
+        self.status.config(text="planning", fg=ACC)
+        self.log(f"\n— planning with {self.settings.get('planner_model', FAST_MODEL)}\n")
+
+        def work():
+            try:
+                stages = planner.plan(self.sec["openrouter_api_key"], self.settings.get("planner_model", FAST_MODEL), task)
+                self.q.put(("plan", (stages, model, steps)))
+            except Exception as e:
+                self.q.put(("log", f"planning failed: {e}\n"))
+                self.q.put(("idle", None))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_plan(self, stages, model, steps):
+        self.status.config(text="idle", fg=DIM)
+        self._busy(False)
+        if not stages:
+            self.log("the planner returned no stages.\n")
+            return
+
+        def go(text):
+            st = planner.from_text(text)
+            if st:
+                self._start_job(st, model, steps, staged=True)
+        dialogs.plan_dialog(self, planner.to_text(stages), go)
+
+    def _start_job(self, stages, model, steps, staged):
+        self.stopped = False
+        self._busy(True)
+        self.status.config(text="running", fg=ACC)
+        threading.Thread(target=self._job, args=(stages, model, steps, staged), daemon=True).start()
+
+    def _job(self, stages, model, steps, staged):
+        s = self.settings
+        fast, strong = s.get("fast_model", FAST_MODEL), s.get("strong_model", STRONG_MODEL)
+        max_retries = int(s.get("max_retries", 1)) if staged else 0
+        cap = float(s.get("cost_cap", 0.5)) if staged else 0
+        job, total, n = memory.new_job_id(), 0.0, len(stages)
+        final = "done"
+        for i, (text, simple) in enumerate(stages, 1):
+            if self.stopped:
+                final = "stopped"
+                break
+            use_model = fast if (simple and staged) else model
+            mode = "flash" if (simple and staged) else "normal"
+            tag = f"[{i}/{n}] " if staged else ""
+            notes = memory.summary(job) if staged else ""
+            r = self._exec(self._compose(text, notes), tag + text, use_model, steps, mode, tag, job, i)
+            total += r["cost"] or 0
+            attempts = 0
+            while (r["status"] == "failed" and attempts < max_retries and not self.stopped
+                   and (cap <= 0 or total < cap) and strong and strong != use_model):
+                attempts += 1
+                self._note_failure(job, i, r)
+                self.q.put(("log", f"\nstage {i} did not finish — retrying once with {strong} "
+                                   f"(spent so far ${total:.4f}, cap ${cap:.2f})\n"))
+                retry = "Previous attempt: " + (r["summary"] or "it stalled.")
+                r = self._exec(self._compose(text, memory.summary(job), retry), tag + "retry: " + text, strong,
+                               steps, "normal", tag, job, i)
+                total += r["cost"] or 0
+            if r["status"] == "done":
+                memory.add(job, i, "done", r["result"].get("content") or "stage finished")
+            else:
+                self._note_failure(job, i, r)
+                final = r["status"]
+                if staged:
+                    reason = "stopped by you" if final == "stopped" else "failed"
+                    self.q.put(("log", f"\nstage {i}/{n} {reason}; remaining stages skipped. "
+                                       f"memory notes kept for job {job}.\n"))
+                break
+        if staged:
+            self.q.put(("log", f"\njob {final} · total ${total:.4f}\n"))
+        self.q.put(("done", final))
+
+    def _note_failure(self, job, i, r):
+        for fa in r["failed_actions"]:
+            memory.add(job, i, "failed_action", fa)
+        memory.add(job, i, "stage_failed", r["summary"] or "no result")
+
+    def _compose(self, text, notes, retry=None):
+        parts = []
+        if notes:
+            parts.append("Progress so far in this job (earlier stages, for context):\n" + notes)
+        parts.append(("Current stage:\n" if notes or retry else "") + text)
+        if retry:
+            parts.append(retry + " Do not repeat the actions that failed; try a different approach "
+                         "(a menu instead of a shortcut, the Shell tool instead of clicking, another element).")
+        if notes:
+            parts.append("Work only on the current stage and finish when it is done.")
+        return "\n\n".join(parts)
+
+    def _exec(self, task, label_text, model, steps, mode, tag, job, stage):
+        """Runs one agent process to completion. Returns a dict with status, result, cost, summary, failed_actions."""
         key = self.sec["openrouter_api_key"]
         t0, before = time.time(), or_usage(key)
         runs = config.APPDIR / "runs"
@@ -239,9 +351,9 @@ class App(tk.Tk):
         stamp = time.strftime("%Y%m%d-%H%M%S")
         taskfile, logfile, resfile = (runs / f"{stamp}.task.txt", runs / f"{stamp}.log", runs / f"{stamp}.result.json")
         taskfile.write_text(task, encoding="utf-8")
+        self.q.put(("log", f"\n— {time.strftime('%H:%M:%S')} · {tag}{model}\n"))
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", OPENROUTER_API_KEY=key,
-                   WU_VERBOSE="1" if self.settings.get("verbose") else "0",
-                   WU_MAX_STEPS=str(self.settings.get("max_steps", 100)))
+                   WU_VERBOSE="1" if self.settings.get("verbose") else "0", WU_MAX_STEPS=str(steps), WU_MODE=mode)
         result, code = {"ok": False, "content": "", "error": None}, None
         try:
             self.proc = subprocess.Popen(runner_cmd(model, str(taskfile), str(logfile), str(resfile)), env=env,
@@ -279,18 +391,20 @@ class App(tk.Tk):
         except Exception:
             pass
         try:
-            tail = logfile.read_text(encoding="utf-8", errors="replace")[-1500:]
+            full = logfile.read_text(encoding="utf-8", errors="replace")
         except Exception:
-            tail = ""
+            full = ""
+        tail = full[-1500:]
         dur = time.time() - t0
         status = "stopped" if self.stopped else ("done" if result["ok"] else "failed")
         if status == "failed" and not result["error"]:
             result["error"] = "The agent process ended without a result."
+        summary = (result.get("error") or result.get("content") or "")[:300]
         if status == "failed" and tail:
             result["error"] = f"{result['error']}\n--- log tail ---\n{tail}"
-        # OpenRouter's usage counter lags behind the run: poll until it moves (max ~12 s), else report n/a
+        # OpenRouter's usage counter lags behind the run: poll until it moves (max ~8 s), else report n/a
         after = None
-        for _ in range(6):
+        for _ in range(4):
             time.sleep(2)
             after = or_usage(key)
             if before is not None and after is not None and after > before:
@@ -303,15 +417,17 @@ class App(tk.Tk):
                     + (f"{result['content'][:600]}\n" if result["content"] else "")
                     + (f"error: {result['error'][:600]}\n" if status == "failed" else "")))
         try:
-            self.store.save(task, model, status, cost, round(dur, 1), result["content"], result["error"],
+            self.store.save(label_text, model, status, cost, round(dur, 1), result["content"], result["error"],
                             socket.gethostname())
         except Exception as e:
             self.q.put(("log", f"could not save run: {e}\n"))
-        self.q.put(("done", (status, cost)))
+        self.q.put(("tally", cost))
+        return {"status": status, "result": result, "cost": cost, "summary": summary,
+                "failed_actions": memory.failed_actions(full)}
 
     def stop(self):
+        self.stopped = True
         if self.proc:
-            self.stopped = True
             subprocess.run(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], creationflags=NOWIN,
                            capture_output=True)
 
@@ -323,16 +439,21 @@ class App(tk.Tk):
                     self.log(v)
                 elif k == "usage":
                     self._usage()
-                elif k == "done":
-                    status, cost = v
+                elif k == "plan":
+                    self._show_plan(*v)
+                elif k == "idle":
+                    self.status.config(text="idle", fg=DIM)
+                    self._busy(False)
+                elif k == "tally":
                     self.session_runs += 1
                     self.totals["runs"] += 1
-                    if cost is not None:
-                        self.last_cost = cost
-                        self.totals["cost"] += cost
-                    self.status.config(text=status, fg=DIM)
-                    self.run_b.enable(True)
-                    self.stop_b.enable(False)
+                    if v is not None:
+                        self.last_cost = v
+                        self.totals["cost"] += v
+                    self._usage()
+                elif k == "done":
+                    self.status.config(text=v, fg=DIM)
+                    self._busy(False)
                     self._usage()
         except queue.Empty:
             pass

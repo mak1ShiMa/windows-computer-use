@@ -13,6 +13,8 @@ HINTS = [
     "Never repeat the same action more than twice. If it did not work, try a different approach "
     "(a menu instead of a shortcut, a different element, the window title instead of the app name).",
     "If switching to an app by name fails, use its window title or click it in the taskbar.",
+    "A PowerShell Shell tool is available. Use it instead of clicking whenever possible: creating folders and "
+    "files (for example CSV data), reading or checking files, listing things, running scripts. It is faster and cheaper.",
     "When data has to go into an application, prefer an import feature with a prepared file over typing it by hand.",
 ]
 USAGE = "usage: wu --run <model> <taskfile> <logfile> <resultfile>"
@@ -46,7 +48,8 @@ def main(argv=None):
         quiet_debug(verbose)
         llm = ChatOpenRouter(model=model)
         steps = int(os.environ.get("WU_MAX_STEPS") or 100)
-        res = Agent(llm=llm, instructions=HINTS, use_vision=True, max_steps=steps,
+        res = Agent(llm=llm, instructions=HINTS, mode=os.environ.get("WU_MODE") or "normal", use_vision=True,
+                    max_steps=steps,
                     max_consecutive_failures=3).invoke(task=task)
         out["content"] = str(getattr(res, "content", None) or res)
         err = getattr(res, "error", None)
