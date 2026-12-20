@@ -1,6 +1,7 @@
 name: release
 
 # Push a tag like v0.1.0 to build wu-setup.exe and attach it to a GitHub Release.
+# For quick local iteration use scripts\build-local.ps1 instead.
 on:
   push:
     tags: ["v*"]
@@ -17,18 +18,29 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install Inno Setup
-        run: choco install innosetup -y --no-progress
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Cache build venv and PyInstaller work dir
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build
+            build
+          key: build-${{ runner.os }}-${{ hashFiles('pyproject.toml', 'packaging/wu.spec') }}
+      - name: Install Inno Setup if missing
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
       - name: Build installer
-        run: ./packaging/build.ps1
+        run: ./scripts/build-local.ps1
         shell: pwsh
       - uses: actions/upload-artifact@v4
         with:
           name: wu-setup
-          path: packaging/Output/wu-setup.exe
+          path: dist/wu-setup.exe
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" packaging/Output/wu-setup.exe --title "${{ github.ref_name }}" --generate-notes
+        run: gh release create "${{ github.ref_name }}" dist/wu-setup.exe --title "${{ github.ref_name }}" --generate-notes

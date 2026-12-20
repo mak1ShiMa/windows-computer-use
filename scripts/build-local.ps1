@@ -1,0 +1,62 @@
+<# Builds wu-setup.exe on this PC. First run installs tools into .build (a few minutes);
+   repeat runs reuse them and PyInstaller's cache, so they are much faster.
+   Usage:  scripts\build-local.ps1            full build -> dist\wu-setup.exe
+           scripts\build-local.ps1 -NoInstaller   only dist\wu\wu.exe (fastest, no Inno Setup needed)
+           scripts\build-local.ps1 -Run           also start the built app
+           scripts\build-local.ps1 -Clean         discard caches and rebuild everything #>
+param([switch]$NoInstaller, [switch]$Run, [switch]$Clean)
+$ErrorActionPreference = "Stop"
+$sw = [Diagnostics.Stopwatch]::StartNew()
+$root = Split-Path $PSScriptRoot -Parent
+Set-Location $root
+
+# 1. Python 3.10+
+$py = $null
+foreach ($c in @("python", "py")) { if (Get-Command $c -ErrorAction SilentlyContinue) { $py = $c; break } }
+if (-not $py) { throw "Python not found. Install Python 3.10+ from python.org (tick 'Add python.exe to PATH') or run: winget install Python.Python.3.12" }
+$ver = & $py -c "import sys;print('%d.%d' % sys.version_info[:2])"
+if ([version]$ver -lt [version]"3.10") { throw "Python $ver is too old, need 3.10+." }
+
+# 2. Inno Setup 6 (only for the installer)
+$iscc = $null
+if (-not $NoInstaller) {
+  $cands = @((Get-Command iscc -ErrorAction SilentlyContinue).Source,
+    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe")
+  $iscc = $cands | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+  if (-not $iscc) { throw "Inno Setup 6 not found. Install it with: winget install JRSoftware.InnoSetup`n(or run with -NoInstaller to only build dist\wu\wu.exe)" }
+}
+
+# 3. Reusable venv; reinstall only when pyproject.toml changed
+if ($Clean) { Remove-Item -Recurse -Force .build, build, dist -ErrorAction SilentlyContinue }
+$vpy = ".build\Scripts\python.exe"
+if (-not (Test-Path $vpy)) { & $py -m venv .build }
+$stamp = ".build\deps.stamp"
+$hash = (Get-FileHash pyproject.toml).Hash
+if (-not (Test-Path $stamp) -or (Get-Content $stamp) -ne $hash) {
+  Write-Host "Installing build dependencies (first run or pyproject changed)..."
+  & $vpy -m pip install --upgrade pip pyinstaller
+  & $vpy -m pip install -e .          # editable: always builds the current src\
+  if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
+  Set-Content $stamp $hash
+}
+
+# 4. PyInstaller (incremental; build\ is kept between runs)
+Write-Host "Building app..."
+Push-Location packaging
+$args = @("wu.spec", "--noconfirm", "--distpath", "..\dist", "--workpath", "..\build")
+if ($Clean) { $args += "--clean" }
+& "..\.build\Scripts\pyinstaller.exe" @args
+if ($LASTEXITCODE -ne 0) { Pop-Location; throw "PyInstaller failed" }
+
+# 5. Installer
+if ($iscc) {
+  Write-Host "Building installer..."
+  & $iscc /Q installer.iss
+  if ($LASTEXITCODE -ne 0) { Pop-Location; throw "Inno Setup failed" }
+}
+Pop-Location
+$sw.Stop()
+Write-Host ("Done in {0:n0}s." -f $sw.Elapsed.TotalSeconds)
+if ($iscc) { Write-Host "Installer: $root\dist\wu-setup.exe" } else { Write-Host "App: $root\dist\wu\wu.exe" }
+if ($Run) { Start-Process "$root\dist\wu\wu.exe" }

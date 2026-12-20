@@ -8,6 +8,7 @@ DefaultGroupName=wu
 DisableDirPage=no
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+OutputDir=..\dist
 OutputBaseFilename=wu-setup
 SetupIconFile=star.ico
 UninstallDisplayIcon={app}\wu.exe

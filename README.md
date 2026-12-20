@@ -40,13 +40,16 @@ Cost per run is the change in your OpenRouter key's usage while the run is activ
 
 ## Build the installer yourself
 
-Releases are built by GitHub Actions: push a tag such as `v0.1.0` and `wu-setup.exe` is attached to the release. To build locally on Windows:
+Releases are built by GitHub Actions: push a tag such as `v0.1.0` and `wu-setup.exe` is attached to the release.
+
+For quick iteration build on your own PC (Python 3.10+ and [Inno Setup 6](https://jrsoftware.org/isinfo.php) needed; the script tells you what is missing):
 
 ```powershell
-packaging\build.ps1
+scripts\build-local.ps1               # full build -> dist\wu-setup.exe
+scripts\build-local.ps1 -NoInstaller -Run   # fastest: just dist\wu\wu.exe, and start it
 ```
 
-This produces `dist\wu\wu.exe` and, if [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed, `packaging\Output\wu-setup.exe`.
+The first run installs tools into `.build`; later runs reuse them and are much faster.
 
 ## License
 
