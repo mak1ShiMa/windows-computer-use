@@ -49,6 +49,18 @@ if ($Clean) { $args += "--clean" }
 & "..\.build\Scripts\pyinstaller.exe" @args
 if ($LASTEXITCODE -ne 0) { Pop-Location; throw "PyInstaller failed" }
 
+# 4b. Smoke test: the built exe must be able to import the agent (catches missing bundled modules)
+Write-Host "Self-check..."
+$chk = Join-Path $env:TEMP "wu-selfcheck.txt"
+Remove-Item $chk -ErrorAction SilentlyContinue
+$p = Start-Process "..\dist\wu\wu.exe" -ArgumentList "--selfcheck", "`"$chk`"" -Wait -PassThru
+if ($p.ExitCode -ne 0) {
+  Pop-Location
+  if (Test-Path $chk) { Get-Content $chk | Select-Object -Last 25 }
+  throw "Self-check failed: the built app cannot import the agent (see the error above). Not building the installer."
+}
+Write-Host "Self-check ok."
+
 # 5. Installer
 if ($iscc) {
   Write-Host "Building installer..."

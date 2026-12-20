@@ -46,6 +46,9 @@ def gui():
     import multiprocessing
     multiprocessing.freeze_support()
     def go():
+        if len(sys.argv) > 1 and sys.argv[1] == "--selfcheck":  # used by the build script
+            from .runner import selfcheck
+            sys.exit(selfcheck(sys.argv[2] if len(sys.argv) > 2 else None))
         if len(sys.argv) > 1 and sys.argv[1] == "--run":  # agent child process (see runner.py)
             from .runner import main as run_agent
             sys.exit(run_agent(sys.argv[2:]))

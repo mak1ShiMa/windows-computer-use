@@ -52,6 +52,21 @@ def main(argv=None):
     return 0
 
 
+def selfcheck(outfile=None):
+    """Build-time check: can the packaged app import everything the agent needs? Exit code 0 = yes."""
+    try:
+        import windows_use, windows_use.agent  # noqa: F401
+        from windows_use import Agent  # noqa: F401
+        from windows_use.providers.open_router import ChatOpenRouter  # noqa: F401
+        msg, code = "ok", 0
+    except BaseException:
+        msg, code = traceback.format_exc(), 1
+    if outfile:
+        with open(outfile, "w", encoding="utf-8") as f:
+            f.write(msg)
+    return code
+
+
 def ctypes_box(msg):
     try:
         import ctypes
