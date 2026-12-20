@@ -39,15 +39,14 @@ class Setup(tk.Toplevel):
         self.body.pack(fill="both", expand=True, padx=40, pady=34)
         self.step1()
         self.update()
-        self.deiconify()
         self.lift()
         self.focus_force()
         try:
-            self.wait_visibility()
             self.grab_set()
         except tk.TclError:
             pass  # grab is a nicety; never let it stop the dialog
-        self.wait_window()
+        if self.winfo_exists():
+            self.wait_window()
 
     def clear(self):
         for w in self.body.winfo_children():
