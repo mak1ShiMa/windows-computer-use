@@ -26,7 +26,7 @@ class Setup(tk.Toplevel):
         self.storage = tk.StringVar(value=self.set.get("storage", "local"))
         self.title("wu · setup" if first_run else "wu · settings")
         self.configure(bg=BG)
-        self.geometry("520x560")
+        self.geometry("520x640")
         self.resizable(False, False)
         try:
             self.iconbitmap(asset("star.ico"))
@@ -165,6 +165,19 @@ class Setup(tk.Toplevel):
             e.pack(fill="x", ipady=5)
             e.insert(0, str(self.set.get(key, default)))
             self.ag[key] = e
+        self.toggles = {}
+        for key, text, default in (("auto_plan", "auto-plan: split big prompts into stages by itself", True),
+                                   ("review_plan", "review the plan before it runs", False)):
+            var = tk.BooleanVar(value=bool(self.set.get(key, default)))
+            self.toggles[key] = var
+            lb = label(self.body, "", 9, DIM, FONT_L)
+            lb.pack(fill="x", pady=(12, 0))
+            lb.config(cursor="hand2")
+
+            def paint(lb=lb, var=var, text=text):
+                lb.config(text=("☑" if var.get() else "☐") + "  " + text)
+            paint()
+            lb.bind("<Button-1>", lambda e, var=var, paint=paint: (var.set(not var.get()), paint()))
         self.nav(self.step2 if self.storage.get() != "neon" else self.step3, self.finish, "finish")
 
     def finish(self):
@@ -180,6 +193,8 @@ class Setup(tk.Toplevel):
                 v = self.ag[k].get().strip()
                 if v:
                     self.set[k] = v
+            for k, var in self.toggles.items():
+                self.set[k] = bool(var.get())
             self.set["planner_model"] = self.set.get("fast_model", "deepseek/deepseek-v4.1-flash-1214")
         if mode == "neon":
             self.msg.config(text="testing connection…", fg=DIM)

@@ -53,9 +53,9 @@ The agent clicks and types on your real desktop. Do not touch the mouse or keybo
 
 ## Plan, retry, recipes
 
-- **run** does one plain run of your task.
-- **plan** asks a cheap model to split a big task into 3 to 6 stages. You see the plan, edit it (one stage per line; start a line with `~` for a simple stage that runs on the cheaper model in lightweight mode), and approve it. The stages then run one by one.
-- **Retry and escalate:** if a planned stage fails, it is retried once with a stronger model (default Sonnet), within a per-job cost cap. Retries, the cap and both models are under **settings**. Plain runs never retry on their own.
+- **run** decides by itself. A short, simple prompt runs directly. A big prompt (long, numbered steps, several goals) is split automatically into 3 to 6 stages by a cheap model and the stages run one by one; the plan is printed in the log. Unclear cases get one small model call to decide. Turn this off with **auto-plan** under settings, or tick **review the plan before it runs** to approve the plan first.
+- **plan** always plans and always shows the plan for editing first. You see the plan, edit it (one stage per line; start a line with `~` for a simple stage that runs on the cheaper model in lightweight mode), and approve it. The stages then run one by one.
+- **Retry and escalate:** if a planned stage fails, it is retried once with a stronger model (default Sonnet), within a per-job cost cap. Retries, the cap and both models are under **settings**. Simple prompts, and runs with auto-plan off, never retry on their own.
 - **Run memory:** during a planned job, a small SQLite notebook (`runs.db`, table `run_notes`) records what each stage finished, and which actions failed. This summary is added to the prompt of every later stage and of a retry, so the agent does not redo finished work or repeat a failed move. It does not change what the agent remembers inside a single stage; that context belongs to Windows-Use and stays limited.
 - **Recipes:** reusable task templates. **recipes** lets you add, edit, delete and load them as the current task. They are stored in `%APPDATA%\wu\recipes.json`.
 - The agent is nudged to use its PowerShell tool and file import instead of clicking where it can.

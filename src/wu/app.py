@@ -240,13 +240,56 @@ class App(tk.Tk):
         dialogs.recipes_dialog(self, use)
 
     def run(self):
-        """Plain single run: one stage, no planner, no automatic escalation."""
+        """Press run: simple prompts run directly; big ones are split into stages automatically."""
         task, model, steps = self._read_inputs()
         if not task or self.proc:
             return
-        self._start_job([(task, False)], model, steps, staged=False)
+        if not self.settings.get("auto_plan", True):
+            self._start_job([(task, False)], model, steps, staged=False)
+            return
+        self._busy(True)
+        self.stop_b.enable(False)
+        self.status.config(text="checking", fg=ACC)
+        threading.Thread(target=self._auto, args=(task, model, steps), daemon=True).start()
+
+    def _planner_cost(self, cost, what):
+        if not cost:
+            return
+        pm = self.settings.get("planner_model", FAST_MODEL)
+        try:
+            self.store.save("[planner] " + what[:80], pm, "plan", cost, 0, "", None, socket.gethostname())
+        except Exception:
+            pass
+        self.q.put(("cost", cost))
+
+    def _auto(self, task, model, steps):
+        key, pm = self.sec["openrouter_api_key"], self.settings.get("planner_model", FAST_MODEL)
+        try:
+            kind = planner.classify(task)
+            if kind == "unclear":
+                txt, cost = planner.chat(key, pm, planner.CLASSIFY_SYSTEM, task, timeout=40)
+                self._planner_cost(cost, "classify")
+                kind = "big" if "BIG" in txt.upper() else "simple"
+            if kind == "simple":
+                self.q.put(("start", ([(task, False)], model, steps, False)))
+                return
+            self.q.put(("log", "\nbig task: splitting it into stages automatically\n"))
+            stages, cost = planner.plan(key, pm, task)
+            self._planner_cost(cost, "plan")
+            if len(stages) < 2:
+                self.q.put(("start", ([(task, False)], model, steps, False)))
+            elif self.settings.get("review_plan"):
+                self.q.put(("plan", (stages, model, steps)))
+            else:
+                self.q.put(("log", "plan:\n" + "\n".join(
+                    f"  {i}. {'(simple) ' if sm else ''}{t}" for i, (t, sm) in enumerate(stages, 1)) + "\n"))
+                self.q.put(("start", (stages, model, steps, True)))
+        except Exception as e:
+            self.q.put(("log", f"auto-planning failed ({e}); running as one task.\n"))
+            self.q.put(("start", ([(task, False)], model, steps, False)))
 
     def plan(self):
+        """Manual: always plan, and always show the plan for editing."""
         task, model, steps = self._read_inputs()
         if not task or self.proc:
             return
@@ -257,7 +300,9 @@ class App(tk.Tk):
 
         def work():
             try:
-                stages = planner.plan(self.sec["openrouter_api_key"], self.settings.get("planner_model", FAST_MODEL), task)
+                stages, cost = planner.plan(self.sec["openrouter_api_key"],
+                                            self.settings.get("planner_model", FAST_MODEL), task)
+                self._planner_cost(cost, "plan")
                 self.q.put(("plan", (stages, model, steps)))
             except Exception as e:
                 self.q.put(("log", f"planning failed: {e}\n"))
@@ -441,6 +486,11 @@ class App(tk.Tk):
                     self._usage()
                 elif k == "plan":
                     self._show_plan(*v)
+                elif k == "start":
+                    self._start_job(*v)
+                elif k == "cost":
+                    self.totals["cost"] += v
+                    self._usage()
                 elif k == "idle":
                     self.status.config(text="idle", fg=DIM)
                     self._busy(False)

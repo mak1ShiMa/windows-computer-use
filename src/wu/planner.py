@@ -11,12 +11,14 @@ SYSTEM = (
 
 
 def chat(key, model, system, user, timeout=90):
-    body = json.dumps({"model": model, "temperature": 0.2,
+    body = json.dumps({"model": model, "temperature": 0.2, "usage": {"include": True},
                        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}).encode()
     req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=body,
                                  headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode())["choices"][0]["message"]["content"]
+        data = json.loads(r.read().decode())
+    cost = (data.get("usage") or {}).get("cost")
+    return data["choices"][0]["message"]["content"], (float(cost) if cost is not None else None)
 
 
 def parse(text):
@@ -39,7 +41,30 @@ def parse(text):
 
 
 def plan(key, model, task):
-    return parse(chat(key, model, SYSTEM, task))
+    """Returns ([(stage, simple)], cost_usd_or_None)."""
+    text, cost = chat(key, model, SYSTEM, task)
+    return parse(text), cost
+
+
+CLASSIFY_SYSTEM = (
+    "Decide whether a computer task is SIMPLE (one short goal, a few GUI actions, fits one run) or BIG (several "
+    "distinct goals or apps, many steps, long data work). Reply with exactly one word: SIMPLE or BIG."
+)
+
+
+def classify(task):
+    """Cheap local heuristic: 'simple', 'big' or 'unclear' (then one small model call decides)."""
+    t = task.strip()
+    n = len(t)
+    numbered = len(re.findall(r"(?m)^\s*(\d+[.)]|[-*•])\s+", t))
+    lines = len([l for l in t.splitlines() if l.strip()])
+    sentences = len(re.findall(r"[.!?](\s|$)", t))
+    sequence = len(re.findall(r"\b(then|after that|afterwards|next|finally|and then)\b", t, re.I))
+    if numbered >= 3 or n > 600 or lines >= 6 or sequence >= 4:
+        return "big"
+    if n < 150 and numbered < 2 and sentences <= 2 and sequence <= 1:
+        return "simple"
+    return "unclear"
 
 
 def to_text(stages):
