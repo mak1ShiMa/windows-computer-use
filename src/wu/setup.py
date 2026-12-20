@@ -26,7 +26,7 @@ class Setup(tk.Toplevel):
         self.storage = tk.StringVar(value=self.set.get("storage", "local"))
         self.title("wu · setup" if first_run else "wu · settings")
         self.configure(bg=BG)
-        self.geometry("520x400")
+        self.geometry("520x460")
         self.resizable(False, False)
         try:
             self.iconbitmap(asset("star.ico"))
@@ -102,6 +102,15 @@ class Setup(tk.Toplevel):
                 w.bind("<Button-1>", lambda e, v=val: self.pick(v))
             self.opts[val] = f
         self.pick(self.storage.get())
+        self.verbose = tk.BooleanVar(value=bool(self.set.get("verbose")))
+        vb = label(self.body, "", 9, DIM, FONT_L)
+        vb.pack(fill="x", pady=(16, 0))
+        vb.config(cursor="hand2")
+
+        def paint():
+            vb.config(text=("☑" if self.verbose.get() else "☐") + "  verbose log  (full debug output, includes open window titles)")
+        paint()
+        vb.bind("<Button-1>", lambda e: (self.verbose.set(not self.verbose.get()), paint()))
         self.nav(self.step1, self.after_storage)
 
     def pick(self, v):
@@ -142,6 +151,7 @@ class Setup(tk.Toplevel):
             self.msg.config(text=f"Storage check failed: {e}"[:160], fg="#e07a7a")
             return
         self.set["storage"] = mode
+        self.set["verbose"] = bool(self.verbose.get())
         config.save_secrets(self.sec)
         config.save_settings(self.set)
         self.ok = True

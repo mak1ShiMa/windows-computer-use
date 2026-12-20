@@ -4,7 +4,7 @@ Contract (set by app.py):  wu --run <model> <taskfile> <logfile> <resultfile>
 Everything the agent prints, every warning and any traceback goes to <logfile>; the outcome is written
 as JSON to <resultfile>. No pipes are used, so it also works from a windowed exe with no console.
 """
-import os, sys, json, warnings, traceback
+import os, sys, json, warnings, traceback, logging
 
 USAGE = "usage: wu --run <model> <taskfile> <logfile> <resultfile>"
 
@@ -22,6 +22,7 @@ def main(argv=None):
     log = open(logfile, "w", encoding="utf-8", errors="replace", buffering=1)
     sys.stdout = sys.stderr = log
     out = {"ok": False, "content": "", "error": None}
+    verbose = os.environ.get("WU_VERBOSE") == "1"
     try:
         os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")
         warnings.filterwarnings("ignore", message=".*SequenceMatcher.*")  # harmless fuzzywuzzy notice
@@ -32,6 +33,7 @@ def main(argv=None):
         task = open(taskfile, encoding="utf-8").read()
         from windows_use.providers.open_router import ChatOpenRouter
         from windows_use import Agent
+        quiet_debug(verbose)
         llm = ChatOpenRouter(model=model)
         res = Agent(llm=llm, use_vision=True, max_steps=100, max_consecutive_failures=3).invoke(task=task)
         out["content"] = str(getattr(res, "content", None) or res)
@@ -50,6 +52,26 @@ def main(argv=None):
         finally:
             log.flush()
     return 0
+
+
+class _NoDebug(logging.Filter):
+    def filter(self, record):
+        return record.levelno > logging.DEBUG
+
+
+def quiet_debug(verbose):
+    """Windows-Use logs every open window title at DEBUG level. Keep that out of logs unless asked for."""
+    if verbose:
+        return
+    for name in list(logging.root.manager.loggerDict):
+        if name.startswith("windows_use"):
+            lg = logging.getLogger(name)
+            if lg.level == logging.NOTSET or lg.level < logging.INFO:
+                lg.setLevel(logging.INFO)
+    base = logging.getLogger("windows_use")
+    base.setLevel(logging.INFO)
+    for h in base.handlers + logging.root.handlers:
+        h.addFilter(_NoDebug())
 
 
 def selfcheck(outfile=None):

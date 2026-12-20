@@ -213,7 +213,8 @@ class App(tk.Tk):
         stamp = time.strftime("%Y%m%d-%H%M%S")
         taskfile, logfile, resfile = (runs / f"{stamp}.task.txt", runs / f"{stamp}.log", runs / f"{stamp}.result.json")
         taskfile.write_text(task, encoding="utf-8")
-        env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", OPENROUTER_API_KEY=key)
+        env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", OPENROUTER_API_KEY=key,
+                   WU_VERBOSE="1" if self.settings.get("verbose") else "0")
         result, code = {"ok": False, "content": "", "error": None}, None
         try:
             self.proc = subprocess.Popen(runner_cmd(model, str(taskfile), str(logfile), str(resfile)), env=env,
@@ -231,6 +232,8 @@ class App(tk.Tk):
                     for line in data.decode("utf-8", "replace").splitlines(True):
                         line = ANSI.sub("", line)
                         if "fuzzywuzzy" in line or "SequenceMatcher" in line or not line.strip():
+                            continue
+                        if not self.settings.get("verbose") and line.startswith("[DEBUG]"):
                             continue
                         self.q.put(("log", line))
                 except FileNotFoundError:
